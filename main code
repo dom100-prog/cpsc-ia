@@ -1,0 +1,214 @@
+import java.io.*;
+import java.time.LocalDate;
+import java.util.*;
+import java.util.stream.Collectors;
+
+// --- Data Models (Criteria 10) ---
+
+class Expense implements Serializable {
+    String description, category;
+    double amount;
+    LocalDate date;
+
+    public Expense(String desc, double amt, String cat, LocalDate date) {
+        this.description = desc;
+        this.amount = amt;
+        this.category = cat;
+        this.date = date;
+    }
+
+    @Override
+    public String toString() {
+        return String.format("[%s] %-15s | $%-8.2f | %s", date, category, amount, description);
+    }
+}
+
+class Goal implements Serializable {
+    String name;
+    double targetAmount, currentSaved;
+    LocalDate targetDate;
+
+    public Goal(String name, double target, LocalDate date) {
+        this.name = name;
+        this.targetAmount = target;
+        this.targetDate = date;
+        this.currentSaved = 0;
+    }
+
+    public double getProgress() {
+        return (currentSaved / targetAmount) * 100;
+    }
+}
+
+// --- Main Application Logic ---
+
+public class StudentFinanceApp {
+    private static List<Expense> expenses = new ArrayList<>();
+    private static List<Goal> goals = new ArrayList<>();
+    private static double monthlyBudget = 0;
+    private static final String DATA_FILE = "finance_data.dat";
+    private static Scanner scanner = new Scanner(System.in);
+
+    public static void main(String[] args) {
+        loadData(); // Criteria 9
+        System.out.println("Welcome to Alex's Finance Manager");
+
+        while (true) {
+            printMenu();
+            int choice = getIntInput();
+
+            switch (choice) {
+                case 1 -> addExpense();     // Criteria 1
+                case 2 -> viewExpenses();    // Criteria 11
+                case 3 -> manageBudget();    // Criteria 3, 4, 8
+                case 4 -> manageGoals();     // Criteria 5, 6
+                case 5 -> showAnalysis();    // Criteria 7, 12
+                case 6 -> editOrDelete();    // Criteria 2
+                case 7 -> {
+                    saveData();
+                    System.out.println("Data saved. Goodbye!");
+                    return;
+                }
+                default -> System.out.println("Invalid choice.");
+            }
+        }
+    }
+
+    private static void printMenu() {
+        System.out.println("\n--- MENU ---");
+        System.out.println("1. Add Expense");
+        System.out.println("2. View Expenses (Sort/Filter)");
+        System.out.println("3. Set/Check Budget");
+        System.out.println("4. Savings Goals");
+        System.out.println("5. Spending Analysis");
+        System.out.println("6. Edit/Delete Expense");
+        System.out.println("7. Save & Exit");
+        System.out.print("Select an option: ");
+    }
+
+    // --- Core Features ---
+
+    private static void addExpense() {
+        System.out.print("Description: ");
+        String desc = scanner.nextLine();
+        System.out.print("Amount: ");
+        double amt = getDoubleInput();
+        System.out.print("Category (Food, Rent, Fun, etc.): ");
+        String cat = scanner.nextLine();
+        
+        expenses.add(new Expense(desc, amt, cat, LocalDate.now()));
+        checkBudgetAlert(); // Criteria 8 & 12
+    }
+
+    private static void viewExpenses() {
+        System.out.println("Sort by: 1. Date  2. Amount  3. Category");
+        int sortChoice = getIntInput();
+        
+        // Criteria 11: Sorting
+        if (sortChoice == 1) expenses.sort(Comparator.comparing(e -> e.date));
+        else if (sortChoice == 2) expenses.sort(Comparator.comparingDouble(e -> e.amount));
+        else if (sortChoice == 3) expenses.sort(Comparator.comparing(e -> e.category));
+
+        expenses.forEach(System.out::println);
+    }
+
+    private static void manageBudget() {
+        System.out.print("Set Monthly Budget: ");
+        monthlyBudget = getDoubleInput();
+        double totalSpent = expenses.stream().mapToDouble(e -> e.amount).sum();
+        System.out.printf("Total Spent: $%.2f | Remaining: $%.2f\n", totalSpent, (monthlyBudget - totalSpent));
+        checkBudgetAlert();
+    }
+
+    private static void showAnalysis() {
+        if (expenses.isEmpty()) {
+            System.out.println("No data to analyze.");
+            return;
+        }
+        double total = expenses.stream().mapToDouble(e -> e.amount).sum();
+        
+        // Criteria 7: Percentage breakdown
+        Map<String, Double> breakdown = expenses.stream()
+            .collect(Collectors.groupingBy(e -> e.category, Collectors.summingDouble(e -> e.amount)));
+
+        System.out.println("\n--- Spending Breakdown ---");
+        breakdown.forEach((cat, amt) -> 
+            System.out.printf("%s: %.1f%% ($%.2f)\n", cat, (amt/total)*100, amt));
+
+        // Criteria 12: Large expense analysis
+        expenses.stream().max(Comparator.comparingDouble(e -> e.amount))
+            .ifPresent(e -> System.out.println("Highest Expense: " + e.description + " ($" + e.amount + ")"));
+    }
+
+    private static void manageGoals() {
+        System.out.println("1. Add Goal  2. View Progress  3. Add Savings to Goal");
+        int choice = getIntInput();
+        if (choice == 1) {
+            System.out.print("Goal Name: ");
+            String name = scanner.nextLine();
+            System.out.print("Target Amount: ");
+            double target = getDoubleInput();
+            goals.add(new Goal(name, target, LocalDate.now().plusMonths(6)));
+        } else if (choice == 2) {
+            for (Goal g : goals) {
+                System.out.printf("%s: %.1f%% reached ($%.2f / $%.2f)\n", 
+                    g.name, g.getProgress(), g.currentSaved, g.targetAmount);
+            }
+        } else if (choice == 3 && !goals.isEmpty()) {
+            System.out.print("Add amount to " + goals.get(0).name + ": ");
+            goals.get(0).currentSaved += getDoubleInput();
+        }
+    }
+
+    private static void editOrDelete() {
+        for (int i = 0; i < expenses.size(); i++) {
+            System.out.println(i + ". " + expenses.get(i));
+        }
+        System.out.print("Enter index to delete: ");
+        int index = getIntInput();
+        if (index >= 0 && index < expenses.size()) {
+            expenses.remove(index);
+            System.out.println("Removed.");
+        }
+    }
+
+    private static void checkBudgetAlert() {
+        double total = expenses.stream().mapToDouble(e -> e.amount).sum();
+        if (total > monthlyBudget) {
+            System.out.println("!!! WARNING: You have exceeded your budget by $" + (total - monthlyBudget));
+        } else if (total > monthlyBudget * 0.9) {
+            System.out.println("! ALERT: You have used over 90% of your budget.");
+        }
+    }
+
+    // --- Helper Methods ---
+
+    private static void saveData() {
+        try (ObjectOutputStream oos = new ObjectOutputStream(new FileOutputStream(DATA_FILE))) {
+            oos.writeObject(expenses);
+            oos.writeObject(goals);
+            oos.writeDouble(monthlyBudget);
+        } catch (IOException e) { System.out.println("Error saving: " + e.getMessage()); }
+    }
+
+    @SuppressWarnings("unchecked")
+    private static void loadData() {
+        File file = new File(DATA_FILE);
+        if (!file.exists()) return;
+        try (ObjectInputStream ois = new ObjectInputStream(new FileInputStream(DATA_FILE))) {
+            expenses = (List<Expense>) ois.readObject();
+            goals = (List<Goal>) ois.readObject();
+            monthlyBudget = ois.readDouble();
+        } catch (Exception e) { System.out.println("Started fresh (no saved data)."); }
+    }
+
+    private static int getIntInput() {
+        try { return Integer.parseInt(scanner.nextLine()); } 
+        catch (Exception e) { return -1; }
+    }
+
+    private static double getDoubleInput() {
+        try { return Double.parseDouble(scanner.nextLine()); } 
+        catch (Exception e) { return 0; }
+    }
+}
